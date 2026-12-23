@@ -56,6 +56,10 @@ function load() {
   try { return Keychain.contains(KEY) ? JSON.parse(Keychain.get(KEY)) : null; } catch (e) { return null; }
 }
 
+// Ligne d'état affichée en bas du widget, pour diagnostiquer sans console.
+let status = 'NON RELIÉ : touche « Relier » dans l’app';
+const hhmm = () => new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+
 function render(data, family) {
   const white = new Color('#f6f7fb'), grey = new Color('#8d9096'), green = new Color('#3ee0a1'), blue = new Color('#5ec8ff');
   const w = new ListWidget();
@@ -95,6 +99,8 @@ function render(data, family) {
     line(w, p.next.when + (p.next.date ? ' · ' + p.next.date : ''), Font.semiboldSystemFont(14), white);
     line(w, p.next.what, Font.systemFont(12), grey);
   }
+  w.addSpacer(4);
+  line(w, status, Font.systemFont(9), grey);
   return w;
 }
 
@@ -111,8 +117,11 @@ async function refresh() {
     req.headers = { authorization: 'Bearer ' + Keychain.get(TOKEN_KEY) };
     req.timeoutInterval = 10;
     const body = await req.loadJSON();
-    if (req.response.statusCode === 200) save(body);
+    const code = req.response.statusCode;
+    if (code === 200) save(body);
+    status = code === 200 ? 'Auto OK, lu à ' + hhmm() : 'Erreur serveur ' + code + ' à ' + hhmm();
   } catch (e) {
+    status = 'Serveur injoignable à ' + hhmm();
     console.log('Synchro impossible : ' + e);
   }
 }
@@ -126,6 +135,7 @@ if (query.d) {
     try { parsed = JSON.parse(decodeURIComponent(query.d)); } catch (e2) { parsed = null; }
   }
   save(parsed);
+  status = Keychain.contains(TOKEN_KEY) ? 'Relié à ' + hhmm() : 'NON RELIÉ : app pas à jour';
 } else {
   await refresh();
 }
