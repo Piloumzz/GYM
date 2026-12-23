@@ -1,8 +1,11 @@
 // GymTracker - widget iPhone pour l'app Scriptable.
 // Nom du script dans Scriptable : GymTracker (exactement).
-// Les données arrivent du bouton "Envoyer au widget iPhone" de l'app et restent sur le téléphone.
+// Une fois relié (bouton "Relier le widget iPhone"), le widget lit seul le résumé sur le Worker.
 
 const KEY = 'gymtracker_widget_v1';
+const TOKEN_KEY = 'gymtracker_widget_token';
+// URL en dur : un lien scriptable:// ne doit pas pouvoir rediriger le token ailleurs.
+const RELAY = 'https://gymtracker-summary.testgymtrack.workers.dev/summary';
 const DAYS = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
 
 // Toute page peut appeler une URL scriptable:// : on ne garde que ce qui a la forme attendue.
@@ -69,7 +72,7 @@ function render(data, family) {
   if (!data) {
     line(w, 'GymTracker', Font.boldSystemFont(16), white);
     w.addSpacer(6);
-    const t = line(w, "Ouvre l'app et touche « Envoyer au widget iPhone ».", Font.systemFont(12), grey);
+    const t = line(w, "Ouvre l'app et touche « Relier le widget iPhone ».", Font.systemFont(12), grey);
     t.lineLimit = 4;
     return w;
   }
@@ -95,17 +98,41 @@ function render(data, family) {
   return w;
 }
 
-const raw = args.queryParameters && args.queryParameters.d;
-if (raw) {
-  let parsed = null;
-  try { parsed = JSON.parse(raw); } catch (e) {
-    try { parsed = JSON.parse(decodeURIComponent(raw)); } catch (e2) { parsed = null; }
-  }
-  const data = clean(parsed);
+function save(x) {
+  const data = clean(x);
   if (data) Keychain.set(KEY, JSON.stringify(data));
 }
 
+// Lit le résumé sur le Worker ; hors ligne ou en erreur, on garde le dernier reçu.
+async function refresh() {
+  if (!Keychain.contains(TOKEN_KEY)) return;
+  try {
+    const req = new Request(RELAY);
+    req.headers = { authorization: 'Bearer ' + Keychain.get(TOKEN_KEY) };
+    req.timeoutInterval = 10;
+    const body = await req.loadJSON();
+    if (req.response.statusCode === 200) save(body);
+  } catch (e) {
+    console.log('Synchro impossible : ' + e);
+  }
+}
+
+const query = args.queryParameters || {};
+if (/^[0-9a-f]{64}$/.test(query.t || '')) Keychain.set(TOKEN_KEY, query.t);
+if (query.d) {
+  // Appairage : le lien contient déjà le résumé, le serveur peut avoir quelques secondes de retard.
+  let parsed = null;
+  try { parsed = JSON.parse(query.d); } catch (e) {
+    try { parsed = JSON.parse(decodeURIComponent(query.d)); } catch (e2) { parsed = null; }
+  }
+  save(parsed);
+} else {
+  await refresh();
+}
+
 const widget = render(load(), config.widgetFamily || 'medium');
+// Souhait seulement : iOS décide du moment réel du rafraîchissement.
+widget.refreshAfterDate = new Date(Date.now() + 15 * 60 * 1000);
 if (config.runsInWidget) Script.setWidget(widget);
 else await widget.presentMedium();
 Script.complete();
